@@ -25,6 +25,45 @@ This repository is provided as a learning and demonstration project. It is not p
 - Stripe payment sessions and webhook handling, plus a development-only demo payment mode.
 - ACP product feed (`/acp/feed.tsv`) and discovery manifest (`/.well-known/acp.json`).
 
+## Architecture
+
+```mermaid
+flowchart TB
+    User["Browser / API Client"]
+
+    subgraph Web["Next.js Web App"]
+      UI["Storefront and dashboards"]
+      Proxy["Route handlers / server actions"]
+      Webhook["Webhook proxy route<br/>/api/webhooks/stripe"]
+    end
+
+    subgraph API["FastAPI Service"]
+      App["Marketplace API"]
+      Chat["Assistant chat endpoint"]
+      ACP["ACP feed and manifest"]
+    end
+
+    DB[("Database<br/>SQLite dev / PostgreSQL prod")]
+    Stripe["Stripe<br/>Payments and Connect"]
+    Resend["Resend<br/>Magic-link email"]
+    OpenAI["OpenAI<br/>Assistant model"]
+
+    User --> UI
+    UI --> Proxy
+    Proxy -->|"API requests"| App
+    Proxy -->|"Streaming chat"| Chat
+    User -->|"/acp/* and /.well-known/*"| ACP
+    Stripe -->|"Signed webhook events"| Webhook
+    Webhook -->|"Forward payload"| App
+    App --> DB
+    Chat --> DB
+    Chat --> OpenAI
+    App --> Resend
+    App --> Stripe
+```
+
+The web app serves the UI and uses same-origin route handlers/server actions to call the FastAPI service. Vercel rewrites ACP discovery and feed paths directly to the API service. Stripe webhooks are received by the Next.js webhook route and forwarded to the API for signature verification and order processing.
+
 ## Repository Layout
 
 ```text
@@ -35,6 +74,7 @@ This repository is provided as a learning and demonstration project. It is not p
 ├── scripts/                 # Local development helpers
 ├── .github/workflows/       # CI workflow
 ├── vercel.json              # Vercel service and rewrite configuration
+├── LICENSE                  # MIT license
 └── package.json             # Web scripts and dependencies
 ```
 
@@ -215,4 +255,4 @@ Community expectations are defined in [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
 
 ## License
 
-No license file is currently included in this repository. Before reusing, distributing, or deploying this project beyond personal educational evaluation, add an explicit license and review all third-party dependency licenses.
+This project is licensed under the MIT License. See [LICENSE](LICENSE) for details.

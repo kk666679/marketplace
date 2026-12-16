@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 """
 Seed 100 unique smart-home / smart-device products.
 
@@ -14,8 +14,20 @@ Guarantees:
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Iterable
+
+from dotenv import load_dotenv
+
+_API_DIR = Path(__file__).resolve().parents[1]  # apps/api
+_ROOT = Path(__file__).resolve().parents[3]    # repo root
+# Load env files (same precedence as app.main: api/.env, root .env.local, root .env).
+# load_dotenv does not override already-set environment variables.
+load_dotenv(_API_DIR / ".env")
+load_dotenv(_ROOT / ".env.local")
+load_dotenv(_ROOT / ".env")
 
 from sqlmodel import Session, select
 
@@ -322,9 +334,28 @@ def _conflicting_existing_product(session: Session, seed: ProductSeed) -> str | 
     return None
 
 
+def _database_target() -> str:
+    url = os.environ.get("DATABASE_URL", "")
+    if not url:
+        return "(DATABASE_URL not set; using app.db default)"
+    # Redact credentials for safe logging.
+    if url.startswith("sqlite"):
+        return url
+    try:
+        from urllib.parse import urlsplit
+
+        parts = urlsplit(url)
+        host = parts.hostname or ""
+        name = (parts.path or "").lstrip("/")
+        return f"{parts.scheme}://{host}/{name}"
+    except Exception:
+        return "(configured)"
+
+
 def seed_products(products: tuple[ProductSeed, ...] = PRODUCTS) -> dict[str, int | bool]:
     validate_products(products)
     init_db()
+    print(f"Database target: {_database_target()}")
 
     with Session(engine) as session:
         _ensure_seller(session)
@@ -376,3 +407,5 @@ def run() -> None:
 
 if __name__ == "__main__":
     run()
+
+
