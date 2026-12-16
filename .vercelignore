@@ -1,0 +1,6 @@
+apps/api/.env
+apps/api/.env.*
+apps/api/marketplace.db
+apps/api/**/__pycache__/
+apps/api/tests/
+apps/api/.pytest_cache/
