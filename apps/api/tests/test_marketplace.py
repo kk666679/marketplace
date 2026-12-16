@@ -1,4 +1,4 @@
-import os
+﻿import os
 import shutil
 import sys
 import uuid
@@ -145,12 +145,25 @@ def test_magic_link_creates_passwordless_user_and_is_single_use(client, monkeypa
         assert user.hashed_password == ""
 
 
-def test_magic_link_fails_closed_without_email_provider(client, monkeypatch):
+def test_magic_link_fails_closed_without_email_provider_in_production(client, monkeypatch):
     c, _ = client
-    monkeypatch.delenv("RESEND_API_KEY")
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("FRONTEND_ORIGIN", "https://example.com")
+    monkeypatch.delenv("RESEND_API_KEY", raising=False)
     response = c.post("/auth/magic-link/request", json={"email": "buyer@example.com"})
     assert response.status_code == 503
     assert "RESEND_API_KEY" in response.json()["detail"]
+
+
+def test_magic_link_dev_fallback_logs_link_without_email_provider(client, monkeypatch, capsys):
+    c, _ = client
+    monkeypatch.delenv("RESEND_API_KEY", raising=False)
+    response = c.post("/auth/magic-link/request", json={"email": "buyer@example.com"})
+    assert response.status_code == 200, response.text
+    assert response.json()["ok"] is True
+    out = capsys.readouterr().out
+    assert "[magic-link] Development sign-in link for buyer@example.com:" in out
+    assert "/login/verify?next=%2F#token=" in out
 
 
 def test_magic_link_expiry_and_password_routes_are_disabled(client):
@@ -341,3 +354,6 @@ def test_connect_account_updated_via_canonical_webhook(client):
         assert seller.charges_enabled is True
         assert seller.payouts_enabled is True
         assert seller.onboarding_status == "complete"
+
+
+

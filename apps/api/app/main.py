@@ -1,4 +1,4 @@
-import hashlib
+﻿import hashlib
 import json
 import os
 from contextlib import asynccontextmanager
@@ -11,7 +11,11 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlmodel import Session, func, select
 
-load_dotenv(Path(__file__).parent.parent / ".env")
+_api_env = Path(__file__).resolve().parent.parent / ".env"
+_root = Path(__file__).resolve().parents[3]
+load_dotenv(_api_env)
+load_dotenv(_root / ".env.local")
+load_dotenv(_root / ".env")
 
 from . import models  # ensure SQLModel metadata is registered
 from .acp import router as acp_router

@@ -1,4 +1,4 @@
-import hashlib
+﻿import hashlib
 import html
 import os
 import secrets
@@ -39,17 +39,20 @@ def _magic_link_ttl():
     return minutes
 
 
-def _magic_link_settings():
+def _email_delivery_configured() -> bool:
     api_key = os.environ.get("RESEND_API_KEY", "").strip()
     sender = os.environ.get("MAGIC_LINK_FROM", "").strip()
+    return bool(api_key) and "REPLACE_ME" not in api_key and bool(sender) and "REPLACE_ME" not in sender
+
+
+def _magic_link_debug_enabled() -> bool:
+    return (os.environ.get("MAGIC_LINK_DEBUG_LINK", "") or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _magic_link_origin() -> str:
     origin = frontend_origin()
     parsed_origin = urlsplit(origin)
 
-    if not api_key or "REPLACE_ME" in api_key or not sender or "REPLACE_ME" in sender:
-        raise HTTPException(
-            503,
-            "Magic link email is not configured. Set RESEND_API_KEY and MAGIC_LINK_FROM.",
-        )
     if (
         parsed_origin.scheme not in {"http", "https"}
         or not parsed_origin.netloc
@@ -60,7 +63,18 @@ def _magic_link_settings():
     ):
         raise HTTPException(503, "FRONTEND_ORIGIN must be a valid HTTPS origin in production")
 
-    return api_key, sender, origin.rstrip("/")
+    return origin.rstrip("/")
+
+
+def _magic_link_settings():
+    if not _email_delivery_configured():
+        raise HTTPException(
+            503,
+            "Magic link email is not configured. Set RESEND_API_KEY and MAGIC_LINK_FROM.",
+        )
+    api_key = os.environ.get("RESEND_API_KEY", "").strip()
+    sender = os.environ.get("MAGIC_LINK_FROM", "").strip()
+    return api_key, sender, _magic_link_origin()
 
 
 def _safe_next_path(value: str) -> str:
@@ -136,7 +150,7 @@ def _send_magic_link(email: str, link: str, ttl: int) -> None:
 
 @router.post("/magic-link/request")
 def request_magic_link(body: MagicLinkRequestIn, response: Response):
-    _, _, origin = _magic_link_settings()
+    origin = _magic_link_origin()
     ttl = _magic_link_ttl()
     email = str(body.email).strip().lower()
     now = datetime.now(timezone.utc)
@@ -172,17 +186,33 @@ def request_magic_link(body: MagicLinkRequestIn, response: Response):
         )
         session.commit()
 
-    try:
-        _send_magic_link(email, link, ttl)
-    except HTTPException:
+    if _email_delivery_configured():
+        try:
+            _send_magic_link(email, link, ttl)
+        except HTTPException:
+            with Session(engine) as session:
+                stored_token = session.get(MagicLinkToken, token_hash)
+                if stored_token:
+                    session.delete(stored_token)
+                    session.commit()
+            raise
+    elif is_production():
         with Session(engine) as session:
             stored_token = session.get(MagicLinkToken, token_hash)
             if stored_token:
                 session.delete(stored_token)
                 session.commit()
-        raise
+        raise HTTPException(
+            503,
+            "Magic link email is not configured. Set RESEND_API_KEY and MAGIC_LINK_FROM.",
+        )
+    else:
+        print(f"[magic-link] Development sign-in link for {email}: {link}", flush=True)
 
-    return {"ok": True, "message": "If that address can sign in, a link is on its way."}
+    payload = {"ok": True, "message": "If that address can sign in, a link is on its way."}
+    if (not is_production()) and _magic_link_debug_enabled():
+        payload["debug_link"] = link
+    return payload
 
 
 @router.post("/magic-link/verify")
@@ -240,3 +270,5 @@ def verify_magic_link(body: MagicLinkVerifyIn, response: Response):
 def logout(response: Response):
     response.delete_cookie("access_token", path="/")
     return {"ok": True}
+
+
